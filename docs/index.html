@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic Remediation Flow</title>
+<style>
+  body { font-family: -apple-system, Segoe UI, sans-serif; margin: 0; padding: 16px; }
+  h1 { font-size: 1.2rem; }
+  .legend span { display: inline-block; padding: 2px 10px; margin-right: 8px; border-radius: 4px; border: 1px solid #888; font-size: .85rem; }
+  .mermaid { overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Agentic Remediation Flow</h1>
+<p class="legend">
+  <span style="background:#dbeafe">Deterministic Action</span>
+  <span style="background:#dcfce7">Agentic workflow</span>
+  <span style="background:#fef9c3">System / store</span>
+</p>
+<pre class="mermaid">
+flowchart LR
+    SCAN["Scanner finding"]
+    JIRA[("Jira / ServiceNow")]
+    CMDB[("CMDB / Registry<br/>owner, tier, ar_onboarded")]
+    OTLP[("OTLP backend<br/>filter by jira.key")]
+
+    subgraph CENTRAL["CENTRAL REPO: your-org/remediation-platform"]
+        direction LR
+        INTAKE["ar-intake<br/>validate ticket, CMDB lookup"]
+        TRIAGE["ar-triage (agentic)<br/>classify, check skill exists"]
+        RELEASE["ar-release<br/>queue by severity<br/>1 ticket per repo at a time<br/>GitHub App token"]
+        CAT["Catalog @ pinned tag<br/>skills/base, skills/guidance"]
+        WB["ar-writeback<br/>ONLY writer to Jira / ServiceNow"]
+    end
+
+    subgraph PRODUCT["PRODUCT / TARGET REPO"]
+        direction LR
+        AGENTS["AGENTS.md<br/>repo context, constraints"]
+        FETCH["Script step<br/>pull only needed skills"]
+        FIX["ar-fix (agentic, Copilot)<br/>read-only agent<br/>fix, build, test"]
+        PR["Draft PR"]
+        REVIEW["ar-review (agentic)<br/>independent reviewer"]
+        CHECKS{"CI checks"}
+        CI["ar-ci-followup (agentic)<br/>max 2 tries"]
+        READY["ar-ready<br/>approved + CI green"]
+        HUMAN{{"Human review and merge"}}
+        CLOSE["ar-close<br/>on merge"]
+    end
+
+    SCAN e1@--> JIRA
+    JIRA e2@-->|"ticket"| INTAKE
+    INTAKE <-->|"lookup"| CMDB
+    INTAKE e3@-->|"valid"| TRIAGE
+    INTAKE -.->|"info-missing"| WB
+    TRIAGE e4@-->|"ar-qualified"| RELEASE
+    TRIAGE -.->|"not-qualified"| WB
+    RELEASE e5@==>|"repository_dispatch ar-fix<br/>jira_key, vuln_type, framework, attempt"| FIX
+    RELEASE -.->|"event: started"| WB
+
+    CAT e6@-.->|"skills at tag"| FETCH
+    FETCH -->|".ar-skills/"| FIX
+    AGENTS -.->|"context"| FIX
+    FIX -->|"tests pass"| PR
+    FIX -.->|"false positive / failed"| WB
+    FIX e7@-->|"dispatch-workflow"| REVIEW
+    REVIEW -->|"changes requested<br/>attempt 2..3"| FIX
+    REVIEW -->|"approved"| CHECKS
+    PR -.-> CHECKS
+    CHECKS -->|"red"| CI
+    CI -->|"push fix"| CHECKS
+    CHECKS -->|"green"| READY
+    READY --> HUMAN
+    HUMAN -->|"merged"| CLOSE
+
+    FIX e8@-.->|"event: pr-opened"| WB
+    CI e9@-.->|"event: ci-failed"| WB
+    READY e10@-.->|"event: ready"| WB
+    CLOSE e11@-.->|"event: merged"| WB
+    WB e12@==>|"comment, status, PR link"| JIRA
+
+    INTAKE -.-> OTLP
+    TRIAGE -.-> OTLP
+    FIX e13@-.->|"traces, tokens, jira.key"| OTLP
+    REVIEW -.-> OTLP
+    CI -.-> OTLP
+
+    classDef action fill:#dbeafe,stroke:#2563eb,color:#000
+    classDef agent fill:#dcfce7,stroke:#16a34a,color:#000
+    classDef store fill:#fef9c3,stroke:#ca8a04,color:#000
+    class INTAKE,RELEASE,WB,READY,CLOSE,FETCH action
+    class TRIAGE,FIX,REVIEW,CI agent
+    class JIRA,CMDB,OTLP,CAT,AGENTS store
+
+    e1@{ animate: true }
+    e2@{ animate: true }
+    e3@{ animate: true }
+    e4@{ animate: true }
+    e5@{ animate: true }
+    e6@{ animate: true }
+    e7@{ animate: true }
+    e8@{ animate: true }
+    e9@{ animate: true }
+    e10@{ animate: true }
+    e11@{ animate: true }
+    e12@{ animate: true }
+    e13@{ animate: true }
+</pre>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, securityLevel: "loose", flowchart: { useMaxWidth: false } });
+</script>
+</body>
+</html>
